@@ -297,7 +297,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 )
             }
             shortcutModes[shortcut] = mode
-            handleHotkeyDown(mode)
+            handleHotkeyDown(mode, shortcut: shortcut)
         case .up(let shortcut):
             handleHotkeyUp(shortcutModes[shortcut] ?? shortcut)
         case .escape:
@@ -315,7 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    private func handleHotkeyDown(_ type: WorkflowType) {
+    private func handleHotkeyDown(_ type: WorkflowType, shortcut: WorkflowType) {
         // While a dictation runs, a shortcut never starts another one: in toggle mode it
         // finishes the recording, in hold mode the running dictation finishes first. Do this
         // before checking the requested mode: it may not be configured.
@@ -334,7 +334,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             return
         }
 
-        guard appState.isWorkflowAvailable(type) else {
+        guard appState.isWorkflowAvailable(type, shortcut: shortcut) else {
             // Missing model or AI setup: say so instead of silently ignoring the shortcut.
             guard !popover.isShown else { return }
             appState.prepareForPopoverPresentation()
@@ -350,16 +350,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         switch mode {
         case .hold:
             // Hold mode: start recording on key down
-            appState.startWorkflow(type, source: .hotkeyBackground)
+            appState.startWorkflow(type, source: .hotkeyBackground, shortcut: shortcut)
 
         case .toggle:
             if appState.appSettings.showsRecordingIndicator {
                 // The pill shows the recording, so the menu stays closed and the text goes
                 // back to the app in use. Pressing again, Escape or a click on the pill stops.
-                appState.startWorkflow(type, source: .hotkeyBackground)
+                appState.startWorkflow(type, source: .hotkeyBackground, shortcut: shortcut)
             } else {
                 appState.prepareForPopoverPresentation()
-                appState.startWorkflow(type, source: .manual)
+                appState.startWorkflow(type, source: .manual, shortcut: shortcut)
                 showPopover()
             }
         }

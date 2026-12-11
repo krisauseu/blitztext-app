@@ -54,8 +54,11 @@ extension Workflow {
 struct AppSettings: Codable {
     var hotkeyMode: HotkeyMode = .hold
     var hasSeenOnboarding: Bool = false
-    /// Where Blitztext+, $%&! and :) run their AI step. Transcription is always local.
+    /// Where Blitztext+, $%&! and :) run their AI step.
     var rewriteEngine: TextRewriter.Engine = .automatic
+    var useGeminiForBlitztextShortcut = true
+    var geminiTranscriptionMode: GeminiTranscriptionService.Mode = .verbatim
+    var sendGeminiVocabulary = true
     var selectedLocalTranscriptionModelName: String = LocalTranscriptionService.initialModelName
     var hasAutoSelectedFastLocalModel: Bool = false
     /// The one-time switch from Whisper Small to Parakeet Ultra for Macs without a model ran.
@@ -111,6 +114,9 @@ struct AppSettings: Codable {
         case hotkeyMode
         case hasSeenOnboarding
         case rewriteEngine
+        case useGeminiForBlitztextShortcut
+        case geminiTranscriptionMode
+        case sendGeminiVocabulary
         case selectedLocalTranscriptionModelName
         case hasAutoSelectedFastLocalModel
         case hasCheckedParakeetDefault
@@ -139,6 +145,9 @@ struct AppSettings: Codable {
         hotkeyMode = try container.decodeIfPresent(HotkeyMode.self, forKey: .hotkeyMode) ?? .hold
         hasSeenOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasSeenOnboarding) ?? false
         rewriteEngine = try container.decodeIfPresent(TextRewriter.Engine.self, forKey: .rewriteEngine) ?? .automatic
+        useGeminiForBlitztextShortcut = try container.decodeIfPresent(Bool.self, forKey: .useGeminiForBlitztextShortcut) ?? true
+        geminiTranscriptionMode = try container.decodeIfPresent(GeminiTranscriptionService.Mode.self, forKey: .geminiTranscriptionMode) ?? .verbatim
+        sendGeminiVocabulary = try container.decodeIfPresent(Bool.self, forKey: .sendGeminiVocabulary) ?? true
         selectedLocalTranscriptionModelName = try container.decodeIfPresent(
             String.self,
             forKey: .selectedLocalTranscriptionModelName

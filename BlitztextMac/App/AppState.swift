@@ -2,6 +2,9 @@ import SwiftUI
 import Observation
 import AppKit
 import ApplicationServices
+import OSLog
+
+private let shortcutTranscriptionLogger = Logger(subsystem: "app.blitztext.mac", category: "ShortcutTranscription")
 
 /// The two ways into the meeting page: "Starten" on the main page and "Meetings" in its header.
 enum MeetingEntry {
@@ -22,6 +25,11 @@ enum PopoverPage: Equatable {
 @Observable
 @MainActor
 final class AppState {
+    struct ShortcutTranscription {
+        let provider: String
+        let completedAt: Date
+    }
+
     private static let pasteRetryInitialAttempts = 22
     var activeWorkflow: (any Workflow)? {
         didSet {
@@ -69,6 +77,7 @@ final class AppState {
     private var targetField: Task<(spot: FocusedFieldReader.FocusSpot, field: FocusedField?)?, Never>?
     /// The last text an AI mode inserted, with what was said, for "Wortgenau statt KI-Text".
     private(set) var lastInsertion: LastInsertion?
+    private(set) var lastShortcutTranscription: ShortcutTranscription?
     /// Shown on the main page after "Wortgenau statt KI-Text" could not replace in place.
     var lastInsertionNotice: String?
     /// Dictations whose transcription failed; the menu offers them again (`UnfinishedRecordings`).
@@ -152,6 +161,11 @@ final class AppState {
         _ = aiKeyRevision
         _ = aiProvider
         return AIProviderStore.isConfigured
+    }
+
+    var isGeminiTranscriptionKeyAvailable: Bool {
+        _ = aiKeyRevision
+        return APIKeyStore.key(for: .gemini) != nil
     }
 
     /// Name of the provider that AI modes use right now, nil when everything stays on this Mac.
@@ -416,8 +430,8 @@ final class AppState {
 
     // MARK: - Workflow Management
 
-    func startWorkflow(_ type: WorkflowType, source: WorkflowLaunchSource = .manual) {
-        guard isWorkflowAvailable(type) else {
+    func startWorkflow(_ type: WorkflowType, source: WorkflowLaunchSource = .manual, shortcut: WorkflowType? = nil) {
+        guard isWorkflowAvailable(type, shortcut: shortcut) else {
             if source == .manual {
                 openSettings(.models)
             }
@@ -435,82 +449,78 @@ final class AppState {
         lastInsertion = nil
         readActiveField()
 
+        let transcription: DictationTranscription
+        if usesGemini(for: type, shortcut: shortcut) {
+            // A writing mode can restore the original transcript if its rewrite fails.
+            transcription = .gemini(.init(
+                mode: needsLanguageModel(type) ? .verbatim : appSettings.geminiTranscriptionMode,
+                customVocabulary: appSettings.sendGeminiVocabulary ? textImprovementSettings.customTerms : []
+            ))
+        } else {
+            transcription = .local(modelName: selectedLocalModelName)
+        }
+        let workflow: any Workflow
         switch type {
         case .tapTalk:
-            let workflow = TranscriptionWorkflow(
+            workflow = TranscriptionWorkflow(
                 language: transcriptionSettings.language,
-                localModelName: selectedLocalModelName,
+                transcription: transcription,
                 postProcessor: postProcessor
             )
-            configureWorkflowHandlers(workflow)
-            activeWorkflow = workflow
-            workflow.start()
 
         case .localTapTalk:
-            let workflow = TranscriptionWorkflow(
+            workflow = TranscriptionWorkflow(
                 type: .localTapTalk,
                 language: transcriptionSettings.language,
-                localModelName: selectedLocalModelName,
+                transcription: transcription,
                 postProcessor: postProcessor
             )
-            configureWorkflowHandlers(workflow)
-            activeWorkflow = workflow
-            workflow.start()
 
         case .textImprover:
-            let workflow = TextImprovementWorkflow(
+            workflow = TextImprovementWorkflow(
                 settings: textImprovementSettings,
                 language: transcriptionSettings.language,
-                localModelName: selectedLocalModelName,
+                transcription: transcription,
                 rewriteEngine: appSettings.rewriteEngine,
                 postProcessor: postProcessor,
                 fieldContext: fieldContextForAI
             )
-            configureWorkflowHandlers(workflow)
-            activeWorkflow = workflow
-            workflow.start()
 
         case .dampfAblassen:
-            let workflow = DampfAblassenWorkflow(
+            workflow = DampfAblassenWorkflow(
                 settings: dampfAblassenSettings,
                 language: transcriptionSettings.language,
-                localModelName: selectedLocalModelName,
+                transcription: transcription,
                 rewriteEngine: appSettings.rewriteEngine,
                 postProcessor: postProcessor,
                 fieldContext: fieldContextForAI
             )
-            configureWorkflowHandlers(workflow)
-            activeWorkflow = workflow
-            workflow.start()
 
         case .emojiText:
-            let workflow = EmojiTextWorkflow(
+            workflow = EmojiTextWorkflow(
                 settings: emojiTextSettings,
                 language: transcriptionSettings.language,
-                localModelName: selectedLocalModelName,
+                transcription: transcription,
                 rewriteEngine: appSettings.rewriteEngine,
                 postProcessor: postProcessor,
                 fieldContext: fieldContextForAI
             )
-            configureWorkflowHandlers(workflow)
-            activeWorkflow = workflow
-            workflow.start()
 
         case .custom(let id):
             guard let mode = appSettings.customMode(id: id) else { return }
-            let workflow = CustomModeWorkflow(
+            workflow = CustomModeWorkflow(
                 mode: mode,
                 protectedTerms: textImprovementSettings.protectedTerms,
                 language: transcriptionSettings.language,
-                localModelName: selectedLocalModelName,
+                transcription: transcription,
                 rewriteEngine: appSettings.rewriteEngine,
                 postProcessor: postProcessor,
                 fieldContext: fieldContextForAI
             )
-            configureWorkflowHandlers(workflow)
-            activeWorkflow = workflow
-            workflow.start()
         }
+        configureWorkflowHandlers(workflow, shortcutTranscription: shortcut == .tapTalk ? transcription : nil)
+        activeWorkflow = workflow
+        workflow.start()
 
         // An online meeting records the Mac's sound; muting it would cut the call out.
         if appSettings.muteOutputWhileRecording, activeWorkflow?.isRecording == true, !meeting.isRecordingSystemAudio {
@@ -531,26 +541,31 @@ final class AppState {
            let rule = appSettings.websiteModeRules
                .filter({ WebsiteHost.matches(host, rule: $0.host) })
                .max(by: { $0.host.count < $1.host.count }),
-           isWorkflowAvailable(rule.mode) {
+           isWorkflowAvailable(rule.mode, shortcut: type) {
             return rule.mode
         }
 
         if let rule = appSettings.appModeRules.first(where: { $0.bundleID == app.bundleIdentifier }),
-           isWorkflowAvailable(rule.mode) {
+           isWorkflowAvailable(rule.mode, shortcut: type) {
             return rule.mode
         }
         return type
     }
 
-    func isWorkflowAvailable(_ type: WorkflowType) -> Bool {
+    private func usesGemini(for mode: WorkflowType, shortcut: WorkflowType?) -> Bool {
+        appSettings.useGeminiForBlitztextShortcut && shortcut == .tapTalk && mode != .localTapTalk
+    }
+
+    func isWorkflowAvailable(_ type: WorkflowType, shortcut: WorkflowType? = nil) -> Bool {
+        let canTranscribe = usesGemini(for: type, shortcut: shortcut) || selectedLocalModelIsInstalled
         switch type {
         case .tapTalk, .localTapTalk:
-            return selectedLocalModelIsInstalled
+            return canTranscribe
         case .textImprover, .dampfAblassen, .emojiText:
-            return selectedLocalModelIsInstalled && canRewrite
+            return canTranscribe && canRewrite
         case .custom:
             // Like the built-in AI modes; a deleted mode cannot run.
-            return modeExists(type) && selectedLocalModelIsInstalled && (!needsLanguageModel(type) || canRewrite)
+            return modeExists(type) && canTranscribe && (!needsLanguageModel(type) || canRewrite)
         }
     }
 
@@ -1042,10 +1057,11 @@ final class AppState {
         return Date().timeIntervalSince(lastInsertion.at) < 10 * 60
     }
 
-    private func configureWorkflowHandlers<T: Workflow>(_ workflow: T) {
+    private func configureWorkflowHandlers(_ workflow: any Workflow, shortcutTranscription: DictationTranscription?) {
         workflow.onOutput = { [weak self, weak workflow] text in
             // Only the current dictation pastes; one replaced meanwhile must not use its target.
             guard let self, let workflow, workflow === self.activeWorkflow else { return }
+            self.noteShortcutTranscription(shortcutTranscription)
             self.handleWorkflowOutput(text)
         }
         workflow.onPhaseChange = { [weak self, weak workflow] phase in
@@ -1054,8 +1070,16 @@ final class AppState {
         }
         workflow.onKeptTranscript = { [weak self, weak workflow] text in
             guard let self, let workflow, workflow === self.activeWorkflow else { return }
+            self.noteShortcutTranscription(shortcutTranscription)
             self.keepTranscript(text)
         }
+    }
+
+    private func noteShortcutTranscription(_ transcription: DictationTranscription?) {
+        guard let transcription else { return }
+        let provider = transcription.providerName
+        lastShortcutTranscription = ShortcutTranscription(provider: provider, completedAt: Date())
+        shortcutTranscriptionLogger.info("Shortcut transcription completed with \(provider, privacy: .public)")
     }
 
     /// Before "Blitztext von diesem Mac entfernen" deletes the local data: a running meeting
@@ -1065,6 +1089,7 @@ final class AppState {
     func closeLocalDataForCleanup() {
         meeting.stopForCleanup()
         history.closeForCleanup()
+        lastShortcutTranscription = nil
         unfinishedRecordings = []
     }
 

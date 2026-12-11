@@ -1,5 +1,8 @@
 import Foundation
 import Security
+#if os(macOS)
+import LocalAuthentication
+#endif
 
 /// A language model provider the user connects with their own API key.
 enum AIProvider: String, Codable, CaseIterable, Identifiable {
@@ -178,12 +181,35 @@ enum AIProviderConsent {
 enum APIKeyStore {
     private static let service = "app.blitztext.ai-provider"
 
-    static func key(for provider: AIProvider) -> String? {
+    typealias KeyLookup = (CFDictionary, UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus
+
+    static func key(for provider: AIProvider, copyMatching: KeyLookup = SecItemCopyMatching) -> String? {
+        readKey(for: provider, interactive: false, copyMatching: copyMatching)
+    }
+
+    #if os(macOS)
+    /// Only call in response to the user's request to authorize the stored key.
+    static func authorize(_ provider: AIProvider) -> Bool {
+        readKey(for: provider, interactive: true, copyMatching: SecItemCopyMatching) != nil
+    }
+    #endif
+
+    private static func readKey(for provider: AIProvider, interactive: Bool, copyMatching: KeyLookup) -> String? {
         var query = baseQuery(provider)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+        #if os(macOS)
+        if !interactive {
+            let context = LAContext()
+            context.interactionNotAllowed = true
+            query[kSecUseAuthenticationContext as String] = context
+        }
+        #endif
+        var result: CFTypeRef?
+        let status = performKeychainAccess(interactive: interactive) {
+            copyMatching(query as CFDictionary, &result)
+        }
+        guard status == errSecSuccess,
               let data = result as? Data,
               let key = String(data: data, encoding: .utf8),
               !key.isEmpty
@@ -202,16 +228,18 @@ enum APIKeyStore {
         }
         let value = Data(trimmed.utf8)
         let update = [kSecValueData as String: value]
-        let status = SecItemUpdate(baseQuery(provider) as CFDictionary, update as CFDictionary)
-        guard status == errSecItemNotFound else { return status == errSecSuccess }
-        var item = baseQuery(provider)
-        item[kSecValueData as String] = value
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+        return performKeychainAccess {
+            let status = SecItemUpdate(baseQuery(provider) as CFDictionary, update as CFDictionary)
+            guard status == errSecItemNotFound else { return status }
+            var item = baseQuery(provider)
+            item[kSecValueData as String] = value
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            return SecItemAdd(item as CFDictionary, nil)
+        } == errSecSuccess
     }
 
     static func delete(for provider: AIProvider) {
-        SecItemDelete(baseQuery(provider) as CFDictionary)
+        _ = performKeychainAccess { SecItemDelete(baseQuery(provider) as CFDictionary) }
     }
 
     /// "sk-…abcd" for display, never the full key.
@@ -219,6 +247,14 @@ enum APIKeyStore {
         guard let key = key(for: provider) else { return nil }
         guard key.count > 8 else { return "••••••••" }
         return String(key.prefix(3)) + "…" + String(key.suffix(4))
+    }
+
+    private static func performKeychainAccess(interactive: Bool = false, _ access: () -> OSStatus) -> OSStatus {
+        #if os(macOS)
+        return LegacyKeychainAccess.perform(interactive: interactive, access)
+        #else
+        return access()
+        #endif
     }
 
     private static func baseQuery(_ provider: AIProvider) -> [String: Any] {

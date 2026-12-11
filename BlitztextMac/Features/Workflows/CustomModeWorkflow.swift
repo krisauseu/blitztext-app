@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// An own mode: local transcription, then the language model with the mode's instruction,
+/// An own mode: transcription, then the language model with the mode's instruction,
 /// like Blitztext+. Without an instruction the text stays word for word.
 @Observable
 @MainActor
@@ -20,7 +20,7 @@ final class CustomModeWorkflow: Workflow {
     /// Names and terms from the dictionary, written exactly as given.
     private let protectedTerms: [String]
     private let language: String
-    private let localModelName: String
+    private let transcription: DictationTranscription
     private let rewriteEngine: TextRewriter.Engine
     private let postProcessor: TranscriptPostProcessor
     /// Text around the cursor for the AI step, nil when not allowed or not readable.
@@ -30,7 +30,7 @@ final class CustomModeWorkflow: Workflow {
         mode: CustomMode,
         protectedTerms: [String],
         language: String = "de",
-        localModelName: String,
+        transcription: DictationTranscription,
         rewriteEngine: TextRewriter.Engine,
         postProcessor: TranscriptPostProcessor = TranscriptPostProcessor(correctCustomTerms: false, removeFillerWords: false),
         fieldContext: @escaping @MainActor () -> String? = { nil }
@@ -39,7 +39,7 @@ final class CustomModeWorkflow: Workflow {
         self.mode = mode
         self.protectedTerms = protectedTerms
         self.language = language
-        self.localModelName = localModelName
+        self.transcription = transcription
         self.rewriteEngine = rewriteEngine
         self.postProcessor = postProcessor
         self.fieldContext = fieldContext
@@ -84,10 +84,9 @@ final class CustomModeWorkflow: Workflow {
         seconds recordingDuration: TimeInterval,
         step: @escaping @MainActor (String) -> Void
     ) async throws -> String? {
-        let rawText = try await LocalTranscriptionService.transcribe(
+        let rawText = try await transcription.transcribe(
             audioURL: recording,
-            language: language,
-            modelName: localModelName
+            language: language
         ) {
             step(LocalTranscriptionService.slowPreparationMessage)
         }

@@ -196,7 +196,7 @@ struct MenuBarView: View {
 
     @ViewBuilder
     private var modeList: some View {
-        let modes = appState.menuModes
+        let modes = appState.menuModes.filter { $0 != .tapTalk }
         let list = VStack(spacing: 0) {
             ForEach(Array(modes.enumerated()), id: \.element) { index, type in
                 if index > 0 {
@@ -266,7 +266,7 @@ struct MenuBarView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Einrichtung n\u{00F6}tig")
                 .font(.ui(17, .bold))
-            Text("Der Assistent f\u{00FC}hrt durch Mikrofon, Einf\u{00FC}gen und Spracherkennung. Blitztext transkribiert direkt auf diesem Mac.")
+            Text("Der Assistent f\u{00FC}hrt durch Mikrofon, Einf\u{00FC}gen und Spracherkennung.")
                 .font(.ui(12.5))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -349,92 +349,70 @@ struct MenuBarView: View {
     }
 
     private var dictationCard: some View {
-        let modelOptions = LocalTranscriptionService.modelOptions(selected: appState.selectedLocalModelName)
-        let selectedModelInstalled = appState.selectedLocalModelIsInstalled
+        let usesGemini = appState.appSettings.useGeminiForBlitztextShortcut
 
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 14) {
-                Button {
-                    appState.startWorkflow(.tapTalk)
-                } label: {
-                    Image(systemName: "mic.fill")
-                        .font(.ui(20, .semibold))
-                        .foregroundStyle(BlitztextTheme.onAccent)
-                        .frame(width: 52, height: 52)
-                        .background(SpeechBubbleShape().fill(WorkflowType.tapTalk.tint))
-                        .padding(.bottom, 6)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!appState.isWorkflowAvailable(.tapTalk))
-                .help("Blitztext jetzt starten")
-                .accessibilityLabel("Aufnahme starten")
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: "keyboard")
+                    .font(.ui(18, .semibold))
+                    .foregroundStyle(BlitztextTheme.accent)
+                    .frame(width: 44, height: 44)
+                    .background(BlitztextTheme.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 11))
+                    .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(dictationTitle)
                         .font(.ui(14, .semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(modePanelSubtitle(selectedModelInstalled: selectedModelInstalled))
-                        .font(.ui(11.5))
+                    Text(usesGemini ? GeminiTranscriptionService.displayName : "\(appState.selectedLocalModelDisplayName) · lokal")
+                        .font(.ui(12, .medium))
                         .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
-
-                Spacer(minLength: 0)
+                .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack(spacing: 8) {
-                Text("Modell")
-                    .font(.ui(12))
-                    .foregroundStyle(.secondary)
+            if usesGemini && !appState.isGeminiTranscriptionKeyAvailable {
+                Button("Gemini-Schlüssel freigeben …") { appState.openSettings(.models) }
+                    .buttonStyle(.glassAction)
+            }
 
-                Picker("", selection: Binding(
-                    get: { appState.selectedLocalModelName },
-                    set: { appState.appSettings.selectedLocalTranscriptionModelName = $0 }
-                )) {
-                    ForEach(modelOptions) { model in
-                        Text(model.pickerLabel)
-                            .tag(model.id)
+            if let receipt = appState.lastShortcutTranscription {
+                let time = receipt.completedAt.formatted(date: .omitted, time: .shortened)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(BlitztextTheme.ready)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Letztes Diktat per Tastenkürzel")
+                            .foregroundStyle(.secondary)
+                        Text("\(receipt.provider) · \(time)")
+                            .fontWeight(.medium)
                     }
                 }
-                .labelsHidden()
-                .frame(maxWidth: .infinity)
-                .controlSize(.small)
-                .disabled(appState.isDownloadingLocalModel)
+                .font(.ui(11.5))
+                .fixedSize(horizontal: false, vertical: true)
             }
 
-            if let progress = appState.localModelDownloadProgress {
-                VStack(alignment: .leading, spacing: 4) {
-                    ProgressView(value: progress)
-                        .tint(BlitztextTheme.accent)
-                    Text(appState.localModelDownloadStatusText ?? "Modell wird geladen ...")
-                        .font(.ui(11))
-                        .foregroundStyle(.secondary)
+            Divider()
+
+            if appState.selectedLocalModelIsInstalled {
+                Button(usesGemini ? "Lokal diktieren" : "Aufnahme starten") {
+                    appState.startWorkflow(.tapTalk)
                 }
-            } else if !selectedModelInstalled {
-                Button {
-                    appState.installSelectedLocalModel()
-                } label: {
-                    Label(appState.localModelDownloadButtonTitle, systemImage: "arrow.down")
+                .buttonStyle(.glassAction)
+                .help("Aufnahme auf diesem Mac transkribieren")
+            } else if let progress = appState.localModelDownloadProgress {
+                ProgressView(value: progress) {
+                    Text(appState.localModelDownloadStatusText ?? "Lokales Modell wird geladen …")
                 }
-                .buttonStyle(.filledAction)
+                .tint(BlitztextTheme.accent)
+                .font(.ui(11))
+            } else {
+                Button("Lokales Diktat einrichten …") { appState.openSettings(.models) }
+                    .buttonStyle(.glassAction)
             }
-
-            if let errorText = appState.localModelDownloadErrorText {
-                NoticeRow(icon: "xmark.circle.fill", title: errorText, tint: BlitztextTheme.danger)
-            }
-
-            HStack(spacing: 6) {
-                Image(systemName: statusIsLocal ? "lock.fill" : "arrow.up.forward.circle.fill")
-                    .font(.ui(10.5, .semibold))
-                    .foregroundStyle(statusIsLocal ? BlitztextTheme.ready : BlitztextTheme.accent)
-                Text(aiStatusText)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .font(.ui(11.5))
         }
         .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .glassPanel()
     }
 
@@ -442,34 +420,8 @@ struct MenuBarView: View {
         let hotkey = appState.hotkeyLabel(for: .tapTalk)
         switch appState.appSettings.hotkeyMode {
         case .hold: return "\(hotkey) halten und sprechen"
-        default: return "\(hotkey) dr\u{00FC}cken und sprechen"
+        default: return "\(hotkey) drücken und sprechen"
         }
-    }
-
-    private var statusIsLocal: Bool {
-        TextRewriter.runsLocally(engine: appState.appSettings.rewriteEngine) || !appState.isAIProviderReady
-    }
-
-    /// Where the speech and the AI modes run right now.
-    private var aiStatusText: String {
-        let engine = appState.appSettings.rewriteEngine
-        if TextRewriter.runsLocally(engine: engine) {
-            return "Sprache und KI-Modi bleiben auf diesem Mac."
-        }
-        if appState.isAIProviderReady, let provider = appState.aiProvider?.provider {
-            return "Sprache bleibt auf diesem Mac, KI-Modi \u{00FC}ber \(provider.displayName)."
-        }
-        return "Sprache bleibt auf diesem Mac. KI-Modi brauchen Apple Intelligence oder einen API-Key."
-    }
-
-    private func modePanelSubtitle(selectedModelInstalled: Bool) -> String {
-        if appState.isDownloadingLocalModel {
-            return appState.localModelDownloadStatusText ?? "Lokales Modell wird geladen."
-        }
-        if selectedModelInstalled {
-            return "Der Text landet direkt am Cursor."
-        }
-        return "\(appState.selectedLocalModelDisplayName) ist noch nicht installiert."
     }
 
     /// The last result as a sent message, like on iOS. A click copies it.
@@ -521,7 +473,9 @@ struct MenuBarView: View {
     }()
 
     private static func relativeTime(_ date: Date) -> String {
-        relativeFormatter.localizedString(for: date, relativeTo: Date())
+        let now = Date()
+        if abs(date.timeIntervalSince(now)) < 5 { return "gerade eben" }
+        return relativeFormatter.localizedString(for: date, relativeTo: now)
     }
 
     private var footerBar: some View {

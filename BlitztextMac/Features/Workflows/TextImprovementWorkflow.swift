@@ -17,7 +17,7 @@ final class TextImprovementWorkflow: Workflow {
     private let dictation: DictationRun
     private let settings: TextImprovementSettings
     private let language: String
-    private let localModelName: String
+    private let transcription: DictationTranscription
     private let rewriteEngine: TextRewriter.Engine
     private let postProcessor: TranscriptPostProcessor
     /// Text around the cursor for the AI step, nil when not allowed or not readable.
@@ -26,14 +26,14 @@ final class TextImprovementWorkflow: Workflow {
     init(
         settings: TextImprovementSettings,
         language: String = "de",
-        localModelName: String,
+        transcription: DictationTranscription,
         rewriteEngine: TextRewriter.Engine,
         postProcessor: TranscriptPostProcessor = TranscriptPostProcessor(correctCustomTerms: false, removeFillerWords: false),
         fieldContext: @escaping @MainActor () -> String? = { nil }
     ) {
         self.settings = settings
         self.language = language
-        self.localModelName = localModelName
+        self.transcription = transcription
         self.rewriteEngine = rewriteEngine
         self.postProcessor = postProcessor
         self.fieldContext = fieldContext
@@ -62,18 +62,17 @@ final class TextImprovementWorkflow: Workflow {
         dictation.cancel()
     }
 
-    // MARK: - Two-Phase Processing: Whisper -> GPT
+    // MARK: - Transcription and rewriting
 
     private func process(
         _ recording: URL,
         seconds recordingDuration: TimeInterval,
         step: @escaping @MainActor (String) -> Void
     ) async throws -> String? {
-        // Phase 1: local transcription (Parakeet or WhisperKit)
-        let rawText = try await LocalTranscriptionService.transcribe(
+        // Phase 1: transcription
+        let rawText = try await transcription.transcribe(
             audioURL: recording,
-            language: language,
-            modelName: localModelName
+            language: language
         ) {
             step(LocalTranscriptionService.slowPreparationMessage)
         }

@@ -6,15 +6,7 @@ struct PipelineOverviewSection: View {
 
     var body: some View {
         SettingsSection(title: "So arbeitet Blitztext") {
-            row(
-                step: "1",
-                title: "Spracherkennung",
-                model: appState.selectedLocalModelDisplayName,
-                detail: appState.selectedLocalModelIsInstalled
-                    ? "Immer lokal auf diesem Mac. Die Sprache verl\u{00E4}sst ihn nie."
-                    : "Noch nicht installiert. Unter Modelle, Spracherkennung laden.",
-                ready: appState.selectedLocalModelIsInstalled
-            )
+            speechRecognition
             row(
                 step: "2",
                 title: "KI-Modi (Blitztext+, $%&!, :))",
@@ -23,6 +15,51 @@ struct PipelineOverviewSection: View {
                 ready: appState.canRewrite
             )
         }
+    }
+
+    private var speechRecognition: some View {
+        let shortcut = appState.hotkeyLabel(for: .tapTalk)
+        let usesGemini = appState.appSettings.useGeminiForBlitztextShortcut
+        let ready = usesGemini ? appState.isGeminiTranscriptionKeyAvailable : appState.selectedLocalModelIsInstalled
+
+        return VStack(alignment: .leading, spacing: 6) {
+            row(
+                step: "1",
+                title: "Spracherkennung mit \(shortcut)",
+                model: usesGemini ? GeminiTranscriptionService.displayName : appState.selectedLocalModelDisplayName,
+                detail: speechRecognitionDetail(usesGemini: usesGemini, ready: ready),
+                ready: ready
+            )
+            VStack(alignment: .leading, spacing: 2) {
+                if usesGemini {
+                    Text("Für lokale Diktate: \(appState.selectedLocalModelDisplayName)")
+                }
+                if let receipt = appState.lastShortcutTranscription {
+                    let time = receipt.completedAt.formatted(
+                        .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(Locale(identifier: "de_DE"))
+                    )
+                    Text("Letztes erfolgreiches Diktat mit \(shortcut)")
+                    Text("\(receipt.provider) um \(time) Uhr")
+                        .font(.ui(12, .semibold))
+                        .foregroundStyle(.primary)
+                } else {
+                    Text("Nach deinem nächsten erfolgreichen Diktat mit \(shortcut) siehst du hier den verwendeten Dienst.")
+                }
+            }
+            .font(.ui(12))
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, 30)
+        }
+    }
+
+    private func speechRecognitionDetail(usesGemini: Bool, ready: Bool) -> String {
+        if usesGemini {
+            return ready
+                ? "Gemini-Schlüssel verfügbar. Nach der Aufnahme geht das Audio an Google."
+                : "Gemini-Schlüssel unter Modelle freigeben. Danach geht das Audio am Ende der Aufnahme an Google."
+        }
+        return ready ? "Lokale Spracherkennung auf diesem Mac." : "Unter Modelle ein lokales Sprachmodell laden."
     }
 
     private var runsLocally: Bool {
@@ -42,8 +79,8 @@ struct PipelineOverviewSection: View {
         if appState.providerInUse != nil {
             // Must match the setting: with cursor context on, that text goes along too.
             return appState.appSettings.aiSeesFieldContext
-                ? "\u{00DC}ber deinen API-Key. Der erkannte Text und der Text am Cursor gehen an den Anbieter, nie die Sprache."
-                : "\u{00DC}ber deinen API-Key. Nur der erkannte Text geht an den Anbieter, nie die Sprache."
+                ? "Zum Umformulieren erhält der Anbieter den erkannten Text und den Text am Cursor."
+                : "Zum Umformulieren erhält der Anbieter den erkannten Text."
         }
         return "Apple Intelligence einschalten oder unter Modelle einen Modell-Anbieter mit API-Key hinterlegen. Wortgenaues Diktieren geht auch ohne."
     }

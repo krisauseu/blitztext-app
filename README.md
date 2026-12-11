@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Speak. Text. Done.</b><br>
-  Dictation for your Mac that runs entirely on your Mac.
+  Local-first dictation for your Mac.
 </p>
 
 <p align="center">
@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/cmagnussen/blitztext-app/releases/latest"><b>Download for macOS</b></a> ·
+  <a href="https://github.com/cmagnussen/blitztext-app/releases/latest"><b>Official upstream release</b></a> ·
   <a href="https://blitztext.de">blitztext.de</a> ·
   <a href="#build-it-yourself">Build it yourself</a>
 </p>
@@ -27,11 +27,11 @@
   <img src="docs/screenshots/settings-modes.png" width="400" alt="The settings window, Modi: writing style, instructions, emoji density and a mode per app or website">
 </p>
 
-Hold a shortcut, speak, let go. Blitztext turns your speech into text and pastes it where your cursor is. Speech recognition runs on your Mac, the writing modes use Apple Intelligence on your Mac. No account, no server, no audio leaving the device.
+Hold a shortcut, speak, let go. Blitztext turns your speech into text and pastes it where your cursor is. This Mac build adds Gemini Transcribe 1 for the Blitztext shortcut using your Gemini API key. The menu-bar dictation button, separate writing-mode shortcuts, meetings and imported audio files continue to use local speech recognition.
 
 ## Why Blitztext?
 
-- **Private:** your voice never leaves your Mac. No account, no backend, no telemetry.
+- **Local-first.** The Gemini option sends audio directly from your Mac to Google after recording. Blitztext has no backend or telemetry.
 - **Native:** a small menu bar app in Swift, made for macOS, fast on Apple silicon.
 - **More than dictation:** four modes turn rough speech into clean text, a calm message or a message with emojis.
 - **Free and open:** MIT licensed. Use it, learn from it, build on it.
@@ -40,7 +40,7 @@ Hold a shortcut, speak, let go. Blitztext turns your speech into text and pastes
 
 1. **Hold** a shortcut, for example `fn + Shift`.
 2. **Speak** in any language your model knows. A small lilac pill at the bottom of the screen shows that Blitztext is listening.
-3. **Let go.** Blitztext transcribes on your Mac with Parakeet or Whisper.
+3. **Let go.** Blitztext transcribes with Gemini when enabled for the Blitztext shortcut, or with Parakeet or Whisper on your Mac.
 4. **Done.** The text appears at your cursor, fitted to the text around it. Your clipboard is restored afterwards.
 
 ## Modes
@@ -53,6 +53,14 @@ Hold a shortcut, speak, let go. Blitztext turns your speech into text and pastes
 | **Blitztext :)** | `fn + Cmd` | Text with fitting emojis |
 
 Keyboards without `fn`: set your own shortcut per mode in the settings.
+
+## Gemini dictation
+
+In **Einstellungen → Modelle**, enable Gemini for the default Blitztext shortcut (`fn + Shift`) and grant access to the Gemini API key stored in the macOS Keychain. Gemini also transcribes when an app or website rule assigns a writing mode to that shortcut. The writing step uses its separately configured engine.
+
+**Wortgetreu** is the default transcription style. **Smart** gives plain dictation a cleaned-up transcript. When a rule assigns a writing mode, Gemini uses **Wortgetreu** before the writing step.
+
+**Wörterbuch an Gemini senden** is enabled in this build. It sends names and terms from your dictionary to help Google recognize them. You can turn it off independently of Gemini dictation. Fixed replacements are applied on your Mac.
 
 ## Features
 
@@ -74,7 +82,7 @@ Keyboards without `fn`: set your own shortcut per mode in the settings.
 - **Times as times:** a spoken "sechzehn Uhr fünfundvierzig bis siebzehn Uhr fünf" is written "16:45 bis 17:05 Uhr".
 - **Swiss spelling:** on a Mac set to Switzerland or Liechtenstein, Blitztext writes "ss" instead of "ß", 12’500, CHF 23.50 and «…», also in the writing modes and meeting summaries, which keep Swiss words such as "Velo". Choose under Allgemein > Schreibweise.
 - **History:** recent results, encrypted and stored only on your Mac.
-- **Updates in the app:** Blitztext offers new versions from this repository's releases, signed and notarized by Apple.
+- **Updates.** The upstream updater is disabled in this build.
 - **Feedback:** "Feedback senden" in the settings prepares a mail to the team with version and setup. You see everything before it goes out.
 
 ## Screenshots
@@ -92,7 +100,9 @@ The app is in German for now.
 
 ## Install
 
-1. Open the [latest release](https://github.com/cmagnussen/blitztext-app/releases/latest), download the ZIP under "Assets", unpack it and move **Blitztext.app** to **Applications**.
+Use [Build It Yourself](#build-it-yourself) to install the Gemini build from this checkout. For the official build, use the [upstream release](https://github.com/cmagnussen/blitztext-app/releases/latest).
+
+1. For the official build, download the ZIP under "Assets", unpack it and move **Blitztext.app** to **Applications**.
 2. Open Blitztext. It lives in the menu bar.
 3. Allow **Microphone** and **Accessibility** (needed to paste into other apps).
 4. In the settings (**Modelle**), load a local speech model once. Parakeet Ultra is recommended on Apple silicon, about 630 MB.
@@ -103,14 +113,16 @@ The app is in German for now.
 ## Privacy
 
 ```text
-Speech recognition:  your Mac (Parakeet or Whisper, Core ML / Neural Engine)
+Speech recognition:  your Mac (Parakeet or Whisper), or Google Gemini for the
+                     Blitztext shortcut when enabled. Google receives audio,
+                     a language hint when set and dictionary terms when enabled.
 Writing modes:       your Mac (Apple Intelligence)
                      or, if you add one, your own model provider with your own API key
 Meetings:            your Mac (transcript, speakers, live notes, summary with
                      Apple Intelligence, the optional local model or a model
                      server on this Mac), never a provider on the internet
 Model download:      Hugging Face, once per model
-Update check:        GitHub releases of this repository (can be turned off)
+Update check:        disabled in this build
 ```
 
 Blitztext has no backend and collects no data. Details in [docs/privacy.md](docs/privacy.md).
@@ -121,7 +133,7 @@ Blitztext has no backend and collects no data. Details in [docs/privacy.md](docs
 - **Paste stops after an update or a rebuild:** in the settings under Allgemein, click "Freigabe zurücksetzen" and allow Blitztext again. By hand: System Settings > Privacy & Security > Accessibility, remove the old Blitztext entry, add the current app and restart it.
 - **First dictation after a macOS update** can take a few minutes while macOS prepares the model for the Neural Engine. Blitztext shows a hint; keep it running.
 - **Whisper on silence** sometimes invents phrases like "Thank you." Blitztext filters the known ones.
-- **Macs where Blackboat's Jamf installed Blitztext:** in-app updates are off, Jamf delivers new versions. Macs managed by any other device management keep the in-app updates.
+- **Managed Macs.** Blackboat's Jamf delivers new versions of the official build on Macs where it installed Blitztext.
 - **Online meetings (beta):** without headphones the microphone also hears the speakers. Blitztext filters that echo out of your part; a short scrap can remain. Headphones give the cleanest result. macOS asks for "System Audio Recording" the first time.
 - **Local language model (beta):** needs Apple Silicon and at least 16 GB of memory, the 12B model 24 GB. It uses about 5 to 7 GB while it summarizes and frees them afterwards.
 
@@ -131,9 +143,9 @@ More in [docs/setup.md](docs/setup.md) and [docs/local-models.md](docs/local-mod
 
 You need Xcode 26 or newer (for the Apple Intelligence APIs) and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`). The local language model (MLX) also needs Xcode's Metal Toolchain, a separate download since Xcode 26. If the build stops with "missing Metal Toolchain", run `xcodebuild -downloadComponent MetalToolchain` once (about 840 MB).
 
+Run the build from this checkout.
+
 ```bash
-git clone https://github.com/cmagnussen/blitztext-app.git
-cd blitztext-app
 ./build.sh --install --run
 ```
 

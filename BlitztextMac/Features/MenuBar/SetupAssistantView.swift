@@ -165,7 +165,7 @@ struct SetupAssistantView: View {
         case .denied, .restricted:
             return "In den Systemeinstellungen ist das Mikrofon f\u{00FC}r Blitztext aus. Dort unter Datenschutz & Sicherheit > Mikrofon einschalten."
         default:
-            return "Damit Blitztext h\u{00F6}rt, was du sagst. Die Aufnahme bleibt auf diesem Mac."
+            return "Damit Blitztext aufnehmen kann, was du diktierst."
         }
     }
 

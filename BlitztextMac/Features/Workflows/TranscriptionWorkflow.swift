@@ -21,18 +21,18 @@ final class TranscriptionWorkflow: Workflow {
 
     private let dictation: DictationRun
     private let language: String
-    private let localModelName: String
+    private let transcription: DictationTranscription
     private let postProcessor: TranscriptPostProcessor
 
     init(
         type: WorkflowType = .tapTalk,
         language: String = "de",
-        localModelName: String = LocalTranscriptionService.recommendedFastModelName,
+        transcription: DictationTranscription,
         postProcessor: TranscriptPostProcessor = TranscriptPostProcessor(correctCustomTerms: false, removeFillerWords: false)
     ) {
         self.type = type
         self.language = language
-        self.localModelName = localModelName
+        self.transcription = transcription
         self.postProcessor = postProcessor
         dictation = DictationRun(recorder: AudioRecorder())
         dictation.onPhase = { [weak self] phase in self?.phase = phase }
@@ -61,10 +61,9 @@ final class TranscriptionWorkflow: Workflow {
     ) async throws -> String? {
         let stopTime = Date()
         do {
-            let text = try await LocalTranscriptionService.transcribe(
+            let text = try await transcription.transcribe(
                 audioURL: recording,
-                language: language,
-                modelName: localModelName
+                language: language
             ) {
                 step(LocalTranscriptionService.slowPreparationMessage)
             }

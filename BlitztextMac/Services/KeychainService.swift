@@ -3,6 +3,30 @@ import CryptoKit
 import IOKit
 import Security
 
+/// The legacy login keychain's dialog setting applies to the whole process.
+enum LegacyKeychainAccess {
+    private static let lock = NSLock()
+
+    static func perform(interactive: Bool = false, _ access: () -> OSStatus) -> OSStatus {
+        if interactive {
+            lock.lock()
+        } else if !lock.try() {
+            return errSecInteractionNotAllowed
+        }
+        defer { lock.unlock() }
+
+        if interactive { return access() }
+
+        var previous = DarwinBoolean(true)
+        let currentStatus = SecKeychainGetUserInteractionAllowed(&previous)
+        guard currentStatus == errSecSuccess else { return currentStatus }
+        let setStatus = SecKeychainSetUserInteractionAllowed(false)
+        guard setStatus == errSecSuccess else { return setStatus }
+        defer { SecKeychainSetUserInteractionAllowed(previous.boolValue) }
+        return access()
+    }
+}
+
 /// AES-GCM encryption for local files such as the history and the meetings.
 ///
 /// The key is a random 256-bit value, created on first use and kept in the Keychain
@@ -63,8 +87,8 @@ enum KeychainService {
         let key = lock.withLock {
             fileKeyCache.quietKey {
                 resolveFileKey(
-                    read: { withoutUserInteraction { readStoredKey(interactive: false) } },
-                    add: { data in withoutUserInteraction { addKey(data) } }
+                    read: { readStoredKey(interactive: false) },
+                    add: { data in LegacyKeychainAccess.perform { addKey(data) } }
                 )
             }
         }
@@ -278,22 +302,13 @@ enum KeychainService {
         return fileKeyCache.key { isFirstAsk in
             let interactive = readMayShowUI(isFirstAsk: isFirstAsk, launchedByInstaller: installer)
             return resolveFileKey(
-                read: { interactive ? readStoredKey(interactive: true) : withoutUserInteraction { readStoredKey(interactive: false) } },
+                read: { readStoredKey(interactive: interactive) },
                 // Adding a new key never shows UI: started outside the user's normal session (the
                 // Jamf restart after an update), macOS showed "Schlüsselbund nicht gefunden" for
                 // it, with a button that resets the user's keychain.
-                add: { data in withoutUserInteraction { addKey(data) } }
+                add: { data in LegacyKeychainAccess.perform { addKey(data) } }
             )
         }
-    }
-
-    /// Keychain calls inside fail instead of showing UI.
-    private static func withoutUserInteraction<T>(_ body: () -> T) -> T {
-        var previous = DarwinBoolean(true)
-        let known = SecKeychainGetUserInteractionAllowed(&previous) == errSecSuccess
-        SecKeychainSetUserInteractionAllowed(false)
-        defer { SecKeychainSetUserInteractionAllowed(known ? previous.boolValue : true) }
-        return body()
     }
 
     private static func readStoredKey(interactive: Bool) -> StoredKey {
@@ -304,7 +319,10 @@ enum KeychainService {
             query[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
         }
         var result: AnyObject?
-        switch SecItemCopyMatching(query as CFDictionary, &result) {
+        let status = LegacyKeychainAccess.perform(interactive: interactive) {
+            SecItemCopyMatching(query as CFDictionary, &result)
+        }
+        switch status {
         case errSecSuccess:
             guard let data = result as? Data, data.count == 32 else { return .unavailable }
             return .found(data)
@@ -322,7 +340,7 @@ enum KeychainService {
     /// key is stored afterwards.
     static func deleteFileKey() -> Bool {
         lock.withLock { fileKeyCache.retire() }
-        let status = withoutUserInteraction { SecItemDelete(baseQuery() as CFDictionary) }
+        let status = LegacyKeychainAccess.perform { SecItemDelete(baseQuery() as CFDictionary) }
         return status == errSecSuccess || status == errSecItemNotFound
     }
 

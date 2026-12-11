@@ -765,10 +765,45 @@ struct CustomizeSettingsView: View {
             // MARK: Spracherkennung
             SettingsSection(title: "Spracherkennung") {
 
-                Text("Blitztext transkribiert immer auf diesem Mac. Das Audio verlässt das Gerät nicht.")
+                Toggle(
+                    "\(GeminiTranscriptionService.displayName) für das Blitztext-Tastenkürzel",
+                    isOn: $appState.appSettings.useGeminiForBlitztextShortcut
+                )
+
+                Text("Wenn aktiv, sendet Blitztext Diktate mit \(appState.hotkeyLabel(for: .tapTalk)) nach der Aufnahme an Google. Dafür nutzt es den hinterlegten Gemini-API-Key.")
                     .font(.ui(12))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+
+                if appState.appSettings.useGeminiForBlitztextShortcut {
+                    if appState.isGeminiTranscriptionKeyAvailable {
+                        Label("Gemini-Schlüssel verfügbar", systemImage: "checkmark.circle.fill")
+                            .font(.ui(12))
+                            .foregroundStyle(BlitztextTheme.ready)
+                    } else {
+                        APIKeyAccessView(provider: .gemini, appState: appState)
+                    }
+
+                    Picker("Gemini-Diktatstil", selection: $appState.appSettings.geminiTranscriptionMode) {
+                        Text("Wortgetreu").tag(GeminiTranscriptionService.Mode.verbatim)
+                        Text("Geglättet (SMART)").tag(GeminiTranscriptionService.Mode.smart)
+                    }
+                    .controlSize(.small)
+
+                    if appState.appSettings.geminiTranscriptionMode == .smart {
+                        Text("SMART entfernt Füllwörter und setzt gesprochene Korrekturen innerhalb eines Diktats um. Zugeordnete KI-Schreibmodi starten mit einem wortgetreuen Transkript.")
+                            .font(.ui(12))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Toggle("Wörterbuch an Gemini senden", isOn: $appState.appSettings.sendGeminiVocabulary)
+
+                    Text("Gemini erhält die Eigennamen und Begriffe aus dem Wörterbuch als Erkennungshinweise. Feste Ersetzungen verarbeitet Blitztext auf dem Mac.")
+                        .font(.ui(12))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 HStack(spacing: 6) {
                     Image(systemName: appState.selectedLocalModelIsInstalled ? "checkmark.circle.fill" : "arrow.down.circle.fill")

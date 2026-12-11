@@ -38,9 +38,10 @@ struct MacAIProviderSection: View {
     @ViewBuilder
     private func providerFields(_ config: AIProviderConfig) -> some View {
         let provider = config.provider
+        let storedKeyLabel = maskedKey(provider)
 
         HStack(spacing: 8) {
-            SecureField(maskedKey(provider) ?? (provider.requiresAPIKey ? "API-Key einfügen" : "API-Key (optional)"), text: $keyInput)
+            SecureField(storedKeyLabel ?? (provider.requiresAPIKey ? "API-Key einfügen" : "API-Key (optional)"), text: $keyInput)
                 .textFieldStyle(.roundedBorder)
                 .font(.ui(11.5))
             Button("Sichern") { saveKey(provider) }
@@ -49,7 +50,7 @@ struct MacAIProviderSection: View {
         }
 
         HStack(spacing: 10) {
-            if maskedKey(provider) != nil {
+            if storedKeyLabel != nil {
                 Label("API-Key gespeichert", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(BlitztextTheme.ready)
                 Button("Entfernen") {
@@ -66,6 +67,11 @@ struct MacAIProviderSection: View {
             }
         }
         .font(.ui(10.5, .medium))
+
+        if storedKeyLabel == nil, provider != .gemini || !appState.appSettings.useGeminiForBlitztextShortcut {
+            APIKeyAccessView(provider: provider, appState: appState)
+                .id(provider)
+        }
 
         HStack(spacing: 8) {
             Text("Modell")
@@ -120,7 +126,7 @@ struct MacAIProviderSection: View {
         }
 
         Label {
-            Text("Ab jetzt gehen die Texte der KI-Modi an \(provider.displayName), wenn Apple Intelligence nicht übernimmt. Die Sprache selbst bleibt auf diesem Mac. Es gelten die Bedingungen und Kosten des Anbieters. Der Key liegt im Schlüsselbund dieses Macs.")
+            Text("Ab jetzt gehen die Texte der KI-Modi an \(provider.displayName), wenn Apple Intelligence nicht übernimmt. Es gelten die Bedingungen und Kosten des Anbieters. Der Key liegt im Schlüsselbund dieses Macs.")
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: "arrow.up.forward.circle.fill")
